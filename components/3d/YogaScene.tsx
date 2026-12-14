@@ -1,15 +1,15 @@
 /**
  * YogaLife 3D Engine - YogaScene
- * Primary 3D rendering component using expo-gl, expo-three, and Three.js.
+ * Realistic 3D Human Yoga Instructor rendering engine powered by Three.js,
+ * GLTFLoader, Expo GL, PoseIKSolver, and studio lighting.
+ *
  * Features:
- * - Real-time skeletal 3D humanoid rendering with smooth skinning
- * - High performance 60fps render loop with AnimationMixer
- * - Soft wellness environment (warm cream to sage ambient lighting, ground yoga mat)
- * - Orbit camera controls (drag to orbit, pinch to zoom, quick angles)
- * - Imperative ref controls (play, pause, setSpeed, replay, resetCamera, setView)
- * - Step progress detection with onAnimationStep callback
- * - Graceful fallback card with pose details if WebGL is unavailable
- * - Robust memory cleanup disposing all geometries, materials, and GL contexts on unmount
+ * - Photorealistic rigged human GLB instructor (65-bone skeletal hierarchy)
+ * - Anatomically accurate per-asana animations + 2-Bone IK + mat grounding
+ * - Left / Right side positioning toggle for unilateral poses
+ * - Natural physiological breathing micro-motion
+ * - Strict unavailable-animation guard (never displays an incorrect fallback pose)
+ * - Front / Side / Back / Reset camera views + drag rotate + pinch/wheel zoom
  */
 
 import React, {
@@ -34,11 +34,14 @@ import { Renderer } from 'expo-three';
 import * as THREE from 'three';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 
-import { createHumanoid, HumanoidResult } from './HumanoidModel';
+import {
+  loadRealisticInstructor,
+  LoadedHumanInstructor,
+} from './HumanInstructorGLB';
 import {
   createPoseAnimationClip,
-  poseAnimations,
-  PoseAnimation,
+  getPoseAnimation,
+  hasPoseAnimation,
 } from '../../data/animations';
 import { CameraControls, CameraViewMode } from './CameraControls';
 import { Colors, Shadows } from '../../constants/theme';
@@ -49,6 +52,7 @@ export interface YogaSceneProps {
   poseId: string;
   isPlaying: boolean;
   speed: number;
+  side?: 'right' | 'left';
   onAnimationStep?: (step: number) => void;
   onLoadError?: (error: string) => void;
   onReady?: () => void;
@@ -72,6 +76,7 @@ export const YogaScene = forwardRef<YogaSceneRef, YogaSceneProps>(
       poseId,
       isPlaying,
       speed,
+      side = 'right',
       onAnimationStep,
       onLoadError,
       onReady,
@@ -85,18 +90,17 @@ export const YogaScene = forwardRef<YogaSceneRef, YogaSceneProps>(
     // Scene & Engine State
     const [isLoading, setIsLoading] = useState<boolean>(true);
     const [hasError, setHasError] = useState<boolean>(false);
+    const [animationUnavailable, setAnimationUnavailable] = useState<boolean>(false);
     const [errorMessage, setErrorMessage] = useState<string>('');
     const [activeView, setActiveView] = useState<CameraViewMode>('front');
 
-    // Three.js References to prevent React re-renders
+    // Three.js References
     const sceneRef = useRef<THREE.Scene | null>(null);
     const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
     const rendererRef = useRef<Renderer | null>(null);
     const glRef = useRef<ExpoWebGLRenderingContext | null>(null);
-    const mixerRef = useRef<THREE.AnimationMixer | null>(null);
-    const bonesRef = useRef<Record<string, THREE.Bone> | null>(null);
+    const instructorRef = useRef<LoadedHumanInstructor | null>(null);
     const currentActionRef = useRef<THREE.AnimationAction | null>(null);
-    const humanoidGroupRef = useRef<THREE.Group | null>(null);
 
     // Lifecycle & Loop control refs
     const isMountedRef = useRef<boolean>(true);
@@ -104,18 +108,19 @@ export const YogaScene = forwardRef<YogaSceneRef, YogaSceneProps>(
     const isPlayingRef = useRef<boolean>(isPlaying);
     const speedRef = useRef<number>(speed);
     const poseIdRef = useRef<string>(poseId);
+    const sideRef = useRef<'right' | 'left'>(side);
     const currentStepRef = useRef<number>(1);
     const lastTimeRef = useRef<number>(Date.now());
+    const breathPhaseRef = useRef<number>(0);
 
-    // Spherical Camera Coordinates (radius, theta, phi)
+    // Spherical Camera Coordinates framed for full head-to-toe visibility with generous headroom
     const cameraSphericalRef = useRef({
-      radius: 2.85,
-      theta: 0, // Azimuth: 0 = front (+Z), Math.PI/2 = right side (+X), Math.PI = back (-Z)
-      phi: Math.PI / 2.35, // Polar angle: ~76 degrees from zenith
-      target: new THREE.Vector3(0, 0.82, 0),
+      radius: 3.45,
+      theta: 0, // 0 = front (+Z), Math.PI/2 = side (+X), Math.PI = back (-Z)
+      phi: Math.PI / 2.28,
+      target: new THREE.Vector3(0, 0.88, 0),
     });
 
-    // Keep props in sync with refs
     useEffect(() => {
       isPlayingRef.current = isPlaying;
       if (currentActionRef.current) {
@@ -125,12 +130,11 @@ export const YogaScene = forwardRef<YogaSceneRef, YogaSceneProps>(
 
     useEffect(() => {
       speedRef.current = speed;
-      if (mixerRef.current) {
-        mixerRef.current.timeScale = speed;
+      if (instructorRef.current?.mixer) {
+        instructorRef.current.mixer.timeScale = speed;
       }
     }, [speed]);
 
-    // Updates camera position based on spherical coordinates
     const updateCameraTransform = useCallback(() => {
       const camera = cameraRef.current;
       if (!camera) return;
@@ -144,26 +148,33 @@ export const YogaScene = forwardRef<YogaSceneRef, YogaSceneProps>(
       camera.lookAt(target.x, target.y, target.z);
     }, []);
 
-    // Play animation clip for specified pose
     const switchPoseAnimation = useCallback(
-      (newPoseId: string, crossFade: boolean = true) => {
-        if (!mixerRef.current || !bonesRef.current) return;
+      (newPoseId: string, newSide: 'right' | 'left', crossFade: boolean = true) => {
+        const instructor = instructorRef.current;
+        if (!instructor) return;
 
-        const clip = createPoseAnimationClip(newPoseId, bonesRef.current);
-        if (!clip) {
-          console.warn(`[YogaScene] Failed to create clip for pose "${newPoseId}".`);
+        if (!hasPoseAnimation(newPoseId)) {
+          if (currentActionRef.current) {
+            currentActionRef.current.stop();
+            currentActionRef.current = null;
+          }
+          setAnimationUnavailable(true);
           return;
         }
 
-        const animDef: PoseAnimation | undefined =
-          poseAnimations[newPoseId] ||
-          poseAnimations[newPoseId.replace(/_/g, '-')] ||
-          poseAnimations[newPoseId.replace(/-/g, '_')];
+        const clip = createPoseAnimationClip(newPoseId, instructor, newSide);
+        if (!clip) {
+          setAnimationUnavailable(true);
+          return;
+        }
 
+        setAnimationUnavailable(false);
+
+        const animDef = getPoseAnimation(newPoseId);
         const isLoop = animDef ? animDef.loop : false;
 
-        const newAction = mixerRef.current.clipAction(clip);
-        newAction.setLoop(isLoop ? THREE.LoopRepeat : THREE.LoopPingPong, Infinity);
+        const newAction = instructor.mixer.clipAction(clip);
+        newAction.setLoop(isLoop ? THREE.LoopRepeat : THREE.LoopOnce, isLoop ? Infinity : 1);
         newAction.clampWhenFinished = !isLoop;
 
         if (crossFade && currentActionRef.current && currentActionRef.current !== newAction) {
@@ -179,7 +190,7 @@ export const YogaScene = forwardRef<YogaSceneRef, YogaSceneProps>(
         }
 
         newAction.paused = !isPlayingRef.current;
-        mixerRef.current.timeScale = speedRef.current;
+        instructor.mixer.timeScale = speedRef.current;
         currentActionRef.current = newAction;
         currentStepRef.current = 1;
         onAnimationStep?.(1);
@@ -187,21 +198,19 @@ export const YogaScene = forwardRef<YogaSceneRef, YogaSceneProps>(
       [onAnimationStep]
     );
 
-    // Switch pose when poseId prop changes
     useEffect(() => {
-      if (poseId !== poseIdRef.current) {
+      if (poseId !== poseIdRef.current || side !== sideRef.current) {
         poseIdRef.current = poseId;
-        switchPoseAnimation(poseId, true);
+        sideRef.current = side;
+        switchPoseAnimation(poseId, side, true);
       }
-    }, [poseId, switchPoseAnimation]);
+    }, [poseId, side, switchPoseAnimation]);
 
-    // Camera control handlers
     const handleRotate = useCallback(
       (deltaX: number, deltaY: number) => {
         const spherical = cameraSphericalRef.current;
         spherical.theta -= deltaX * 0.008;
-        // Clamp polar angle so camera doesn't flip underneath floor or straight above
-        spherical.phi = Math.max(0.18, Math.min(Math.PI / 2 + 0.1, spherical.phi - deltaY * 0.008));
+        spherical.phi = Math.max(0.18, Math.min(Math.PI / 2 + 0.08, spherical.phi - deltaY * 0.008));
         updateCameraTransform();
       },
       [updateCameraTransform]
@@ -210,8 +219,7 @@ export const YogaScene = forwardRef<YogaSceneRef, YogaSceneProps>(
     const handleZoom = useCallback(
       (scale: number) => {
         const spherical = cameraSphericalRef.current;
-        // Clamp zoom distance between 1.3m and 5.2m
-        spherical.radius = Math.max(1.3, Math.min(5.2, spherical.radius / scale));
+        spherical.radius = Math.max(1.45, Math.min(5.4, spherical.radius / scale));
         updateCameraTransform();
       },
       [updateCameraTransform]
@@ -219,9 +227,9 @@ export const YogaScene = forwardRef<YogaSceneRef, YogaSceneProps>(
 
     const handleResetCamera = useCallback(() => {
       const spherical = cameraSphericalRef.current;
-      spherical.radius = 2.85;
+      spherical.radius = 3.45;
       spherical.theta = 0;
-      spherical.phi = Math.PI / 2.35;
+      spherical.phi = Math.PI / 2.28;
       setActiveView('front');
       updateCameraTransform();
     }, [updateCameraTransform]);
@@ -233,13 +241,13 @@ export const YogaScene = forwardRef<YogaSceneRef, YogaSceneProps>(
 
         if (view === 'front') {
           spherical.theta = 0;
-          spherical.phi = Math.PI / 2.35;
+          spherical.phi = Math.PI / 2.28;
         } else if (view === 'side') {
           spherical.theta = Math.PI / 2;
-          spherical.phi = Math.PI / 2.35;
+          spherical.phi = Math.PI / 2.28;
         } else if (view === 'back') {
           spherical.theta = Math.PI;
-          spherical.phi = Math.PI / 2.35;
+          spherical.phi = Math.PI / 2.28;
         }
 
         updateCameraTransform();
@@ -247,7 +255,6 @@ export const YogaScene = forwardRef<YogaSceneRef, YogaSceneProps>(
       [updateCameraTransform]
     );
 
-    // Imperative ref methods
     useImperativeHandle(
       ref,
       () => ({
@@ -265,8 +272,8 @@ export const YogaScene = forwardRef<YogaSceneRef, YogaSceneProps>(
         },
         setSpeed: (newSpeed: number) => {
           speedRef.current = newSpeed;
-          if (mixerRef.current) {
-            mixerRef.current.timeScale = newSpeed;
+          if (instructorRef.current?.mixer) {
+            instructorRef.current.mixer.timeScale = newSpeed;
           }
         },
         replay: () => {
@@ -285,137 +292,180 @@ export const YogaScene = forwardRef<YogaSceneRef, YogaSceneProps>(
       [handleResetCamera, handleSetView, onAnimationStep]
     );
 
-    // Context creation callback from GLView
     const onContextCreate = useCallback(
       async (gl: ExpoWebGLRenderingContext) => {
         try {
           glRef.current = gl;
 
-          // 1. Initialize Three.js WebGLRenderer using ExpoTHREE.Renderer
+          // 1. WebGLRenderer with realistic filmic tone mapping & soft shadows
           const renderer = new Renderer({ gl });
           renderer.setSize(gl.drawingBufferWidth, gl.drawingBufferHeight);
-          renderer.setClearColor(0xF0F7F0, 1.0); // Soft green wellness theme
+          renderer.setClearColor(0xEFF6F0, 1.0);
           renderer.shadowMap.enabled = true;
           renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+          renderer.outputColorSpace = THREE.SRGBColorSpace;
+          renderer.toneMapping = THREE.ACESFilmicToneMapping;
+          renderer.toneMappingExposure = 1.06;
           rendererRef.current = renderer;
 
-          // 2. Setup Scene
+          // 2. Studio Scene
           const scene = new THREE.Scene();
-          scene.background = new THREE.Color(0xF0F7F0);
-          scene.fog = new THREE.FogExp2(0xF0F7F0, 0.05);
+          scene.background = new THREE.Color(0xEFF6F0);
+          scene.fog = new THREE.FogExp2(0xEFF6F0, 0.04);
           sceneRef.current = scene;
 
-          // 3. Setup Camera
+          // 3. Head-to-Toe Perspective Camera
           const camera = new THREE.PerspectiveCamera(
-            45,
-            gl.drawingBufferWidth / gl.drawingBufferHeight,
+            42,
+            gl.drawingBufferWidth / Math.max(1, gl.drawingBufferHeight),
             0.1,
             100
           );
           cameraRef.current = camera;
           updateCameraTransform();
 
-          // 4. Lighting Environment (Warm Cream to Sage Palette)
-          // Soft Warm Ambient Light
-          const ambientLight = new THREE.AmbientLight(0xFFF8DC, 0.65);
+          // 4. Natural Daylight Yoga Studio Lighting
+          const ambientLight = new THREE.AmbientLight(0xFFF6EB, 0.72);
           scene.add(ambientLight);
 
-          // Sky / Ground Hemisphere Light
-          const hemiLight = new THREE.HemisphereLight(0xFFF8DC, 0x8FBC8F, 0.55);
-          hemiLight.position.set(0, 10, 0);
+          const hemiLight = new THREE.HemisphereLight(0xFFFDF8, 0x9CB8A0, 0.65);
+          hemiLight.position.set(0, 8, 0);
           scene.add(hemiLight);
 
-          // Key Sunlight / Studio Light from above-right
-          const keyLight = new THREE.DirectionalLight(0xFFFFFF, 0.85);
-          keyLight.position.set(2.8, 4.5, 3.2);
+          const keyLight = new THREE.DirectionalLight(0xFFF9F0, 1.15);
+          keyLight.position.set(2.4, 4.6, 3.4);
           keyLight.castShadow = true;
-          keyLight.shadow.mapSize.width = 1024;
-          keyLight.shadow.mapSize.height = 1024;
-          keyLight.shadow.bias = -0.001;
+          keyLight.shadow.mapSize.width = 2048;
+          keyLight.shadow.mapSize.height = 2048;
+          keyLight.shadow.camera.near = 0.5;
+          keyLight.shadow.camera.far = 14;
+          keyLight.shadow.camera.left = -2.2;
+          keyLight.shadow.camera.right = 2.2;
+          keyLight.shadow.camera.top = 2.6;
+          keyLight.shadow.camera.bottom = -1.2;
+          keyLight.shadow.bias = -0.0006;
           scene.add(keyLight);
 
-          // Soft Cool Rim Light from rear-left
-          const rimLight = new THREE.DirectionalLight(0xD4E8DC, 0.4);
-          rimLight.position.set(-2.5, 3.0, -2.8);
+          const fillLight = new THREE.DirectionalLight(0xE8F3EC, 0.45);
+          fillLight.position.set(-2.6, 2.2, 2.0);
+          scene.add(fillLight);
+
+          const rimLight = new THREE.DirectionalLight(0xD8EBDD, 0.48);
+          rimLight.position.set(-2.0, 3.2, -3.0);
           scene.add(rimLight);
 
-          // 5. Environment: Ground & Yoga Mat
-          // Ground Grid
-          const grid = new THREE.GridHelper(6, 12, 0xC8DEC9, 0xDCEADC);
-          grid.position.y = -0.002;
+          // 5. Studio Floor & Non-Slip Yoga Mat
+          const floorGeo = new THREE.CircleGeometry(4.2, 48);
+          const floorMat = new THREE.MeshStandardMaterial({
+            color: 0xE7EFE8,
+            roughness: 0.92,
+            metalness: 0.0,
+          });
+          const studioFloor = new THREE.Mesh(floorGeo, floorMat);
+          studioFloor.rotation.x = -Math.PI / 2;
+          studioFloor.position.y = -0.002;
+          studioFloor.receiveShadow = true;
+          scene.add(studioFloor);
+
+          const grid = new THREE.GridHelper(6, 12, 0xCBE0CE, 0xDCEADC);
+          grid.position.y = -0.001;
           scene.add(grid);
 
-          // Yoga Mat Mesh (0.72m x 1.85m)
-          const matGeometry = new THREE.BoxGeometry(0.72, 0.012, 1.85);
+          // Sage Green Yoga Mat (0.72m x 1.88m)
+          const matGeometry = new THREE.BoxGeometry(0.72, 0.012, 1.88);
           const matMaterial = new THREE.MeshStandardMaterial({
-            color: 0x7CA99A, // Sage green mat
-            roughness: 0.65,
-            metalness: 0.05,
+            color: 0x5B8266,
+            roughness: 0.78,
+            metalness: 0.02,
           });
           const yogaMat = new THREE.Mesh(matGeometry, matMaterial);
-          yogaMat.position.set(0, 0.006, 0);
+          yogaMat.position.set(0, 0.004, 0);
           yogaMat.receiveShadow = true;
           scene.add(yogaMat);
 
-          // Center Alignment Guide on Mat
-          const lineGeo = new THREE.PlaneGeometry(0.018, 1.6);
+          // Center Alignment Line on Mat
+          const lineGeo = new THREE.PlaneGeometry(0.014, 1.68);
           const lineMat = new THREE.MeshBasicMaterial({
-            color: 0x9EC0B4,
+            color: 0x89AE94,
             side: THREE.DoubleSide,
           });
           const line = new THREE.Mesh(lineGeo, lineMat);
           line.rotation.x = -Math.PI / 2;
-          line.position.set(0, 0.013, 0);
+          line.position.set(0, 0.011, 0);
           scene.add(line);
 
-          // 6. Build Humanoid Mannequin Model
-          const humanoid: HumanoidResult = createHumanoid();
-          scene.add(humanoid.group);
-          humanoidGroupRef.current = humanoid.group;
-          bonesRef.current = humanoid.bones;
-          mixerRef.current = humanoid.mixer;
+          // 6. Load Realistic Rigged Human GLB Instructor
+          const instructor = await loadRealisticInstructor();
+          if (!isMountedRef.current) {
+            instructor.dispose();
+            return;
+          }
 
-          // 7. Load and bind initial pose animation
-          switchPoseAnimation(poseIdRef.current, false);
+          scene.add(instructor.group);
+          instructorRef.current = instructor;
+
+          // 7. Apply Initial Pose Animation
+          switchPoseAnimation(poseIdRef.current, sideRef.current, false);
 
           setIsLoading(false);
           onReady?.();
+
+          // Reusable objects for physiological breathing loop
+          const breathEuler = new THREE.Euler();
+          const breathQuat = new THREE.Quaternion();
 
           // 8. 60fps RequestAnimationFrame Render Loop
           lastTimeRef.current = Date.now();
 
           const renderLoop = () => {
             if (!isMountedRef.current) return;
-
             frameIdRef.current = requestAnimationFrame(renderLoop);
 
             const now = Date.now();
             const delta = Math.min((now - lastTimeRef.current) / 1000, 0.1);
             lastTimeRef.current = now;
 
-            // Update Animation Mixer
-            if (mixerRef.current && isPlayingRef.current) {
-              mixerRef.current.update(delta * speedRef.current);
+            const activeInstructor = instructorRef.current;
+            if (activeInstructor && isPlayingRef.current) {
+              activeInstructor.mixer.update(delta * speedRef.current);
 
-              // Detect Step based on animation time and keyframes
+              // Subtle natural breathing motion on thoracic ribcage and shoulders
+              breathPhaseRef.current += delta * 1.55;
+              const breathWave = Math.sin(breathPhaseRef.current);
+
+              const spine2 = activeInstructor.bones.Spine2;
+              if (spine2) {
+                breathEuler.set(-0.018 * breathWave, 0, 0);
+                breathQuat.setFromEuler(breathEuler);
+                spine2.quaternion.multiply(breathQuat);
+              }
+
+              const leftSh = activeInstructor.bones.LeftShoulder;
+              const rightSh = activeInstructor.bones.RightShoulder;
+              if (leftSh) {
+                breathEuler.set(0, 0, 0.012 * breathWave);
+                breathQuat.setFromEuler(breathEuler);
+                leftSh.quaternion.multiply(breathQuat);
+              }
+              if (rightSh) {
+                breathEuler.set(0, 0, -0.012 * breathWave);
+                breathQuat.setFromEuler(breathEuler);
+                rightSh.quaternion.multiply(breathQuat);
+              }
+
+              // Detect active step from animation timeline
               const action = currentActionRef.current;
               if (action && action.getClip()) {
                 const clip = action.getClip();
-                const animData =
-                  poseAnimations[poseIdRef.current] ||
-                  poseAnimations[poseIdRef.current.replace(/_/g, '-')];
-
+                const animData = getPoseAnimation(poseIdRef.current);
                 if (animData && animData.keyframes.length > 0) {
-                  const clipTime = action.time % clip.duration;
-                  const keyframes = animData.keyframes;
-
+                  const clipTime = action.time % Math.max(0.01, clip.duration);
                   let stepIdx = 0;
-                  for (let i = 0; i < keyframes.length; i++) {
-                    if (clipTime >= keyframes[i].time) {
+                  for (let i = 0; i < animData.keyframes.length; i++) {
+                    if (clipTime >= animData.keyframes[i].time) {
                       stepIdx = i;
                     }
                   }
-
                   const detectedStep = stepIdx + 1;
                   if (detectedStep !== currentStepRef.current) {
                     currentStepRef.current = detectedStep;
@@ -425,7 +475,6 @@ export const YogaScene = forwardRef<YogaSceneRef, YogaSceneProps>(
               }
             }
 
-            // Render Scene
             if (rendererRef.current && sceneRef.current && cameraRef.current) {
               rendererRef.current.render(sceneRef.current, cameraRef.current);
               if (typeof gl.endFrameEXP === 'function') {
@@ -436,11 +485,11 @@ export const YogaScene = forwardRef<YogaSceneRef, YogaSceneProps>(
 
           frameIdRef.current = requestAnimationFrame(renderLoop);
         } catch (err: any) {
-          console.error('[YogaScene] GLView Initialization Error:', err);
+          console.error('[YogaScene] Realistic GLB Initialization Error:', err);
           if (isMountedRef.current) {
             setIsLoading(false);
             setHasError(true);
-            setErrorMessage(err?.message || 'Failed to initialize WebGL context');
+            setErrorMessage(err?.message || 'Failed to load 3D instructor model');
             onLoadError?.(err?.message || 'Failed to initialize 3D scene');
           }
         }
@@ -448,7 +497,6 @@ export const YogaScene = forwardRef<YogaSceneRef, YogaSceneProps>(
       [onLoadError, onReady, switchPoseAnimation, updateCameraTransform, onAnimationStep]
     );
 
-    // Unmount Cleanup
     useEffect(() => {
       isMountedRef.current = true;
 
@@ -460,17 +508,14 @@ export const YogaScene = forwardRef<YogaSceneRef, YogaSceneProps>(
           frameIdRef.current = null;
         }
 
-        if (mixerRef.current) {
-          mixerRef.current.stopAllAction();
-          mixerRef.current = null;
+        if (instructorRef.current) {
+          instructorRef.current.dispose();
+          instructorRef.current = null;
         }
 
-        // Dispose all scene geometries and materials
         if (sceneRef.current) {
           sceneRef.current.traverse((object: any) => {
-            if (object.geometry) {
-              object.geometry.dispose();
-            }
+            if (object.geometry) object.geometry.dispose();
             if (object.material) {
               if (Array.isArray(object.material)) {
                 object.material.forEach((mat: any) => mat.dispose());
@@ -488,12 +533,9 @@ export const YogaScene = forwardRef<YogaSceneRef, YogaSceneProps>(
         }
 
         currentActionRef.current = null;
-        humanoidGroupRef.current = null;
-        bonesRef.current = null;
       };
     }, []);
 
-    // Graceful Fallback if GLView encounters an error
     if (hasError) {
       const poseData = getPoseById(poseId);
 
@@ -503,13 +545,13 @@ export const YogaScene = forwardRef<YogaSceneRef, YogaSceneProps>(
             <View style={styles.errorIconCircle}>
               <MaterialCommunityIcons
                 name={(poseData?.icon as any) || 'yoga'}
-                size={48}
+                size={46}
                 color={Colors.deepForest}
               />
             </View>
 
             <Text style={styles.errorTitle}>
-              {poseData ? `${poseData.sanskritName}` : '3D Yoga View'}
+              {poseData ? poseData.sanskritName : '3D Yoga View'}
             </Text>
 
             <Text style={styles.errorSubtitle}>
@@ -517,10 +559,11 @@ export const YogaScene = forwardRef<YogaSceneRef, YogaSceneProps>(
             </Text>
 
             <Text style={styles.errorDesc}>
-              {t(
-                '3D rendering is currently unavailable on this device mode. You can still practice this posture following guided voice and step-by-step instructions.',
-                'इस डिवाइस पर 3D दृश्य उपलब्ध नहीं है। आप अभी भी निर्देशित आवाज और चरणों के साथ अभ्यास जारी रख सकते हैं।'
-              )}
+              {errorMessage ||
+                t(
+                  '3D rendering is currently unavailable on this device. You can still follow the guided photo, voice cues, and alignment instructions.',
+                  'इस डिवाइस पर 3D दृश्य उपलब्ध नहीं है। आप अभी भी फोटो, निर्देशित आवाज और चरणों के साथ अभ्यास जारी रख सकते हैं।'
+                )}
             </Text>
 
             <TouchableOpacity
@@ -543,21 +586,35 @@ export const YogaScene = forwardRef<YogaSceneRef, YogaSceneProps>(
 
     return (
       <View style={[styles.container, style]}>
-        {/* Three.js Canvas via GLView */}
         <GLView style={styles.glView} onContextCreate={onContextCreate} />
 
-        {/* Loading Spinner */}
         {isLoading && (
           <View style={styles.loadingOverlay}>
             <ActivityIndicator size="large" color={Colors.deepForest} />
             <Text style={styles.loadingText}>
-              {t('Preparing 3D Mannequin...', '3D मॉडल तैयार हो रहा है...')}
+              {t('Loading 3D Yoga Instructor...', '3D योग प्रशिक्षक लोड हो रहा है...')}
             </Text>
           </View>
         )}
 
-        {/* Camera Control Touch Layer & Quick-Views */}
-        {!isLoading && showCameraControls && (
+        {!isLoading && animationUnavailable && (
+          <View style={styles.unavailableOverlay}>
+            <View style={styles.unavailableCard}>
+              <Ionicons name="alert-circle-outline" size={34} color={Colors.deepForest} />
+              <Text style={styles.unavailableTitle}>
+                {t('3D Animation Unavailable', '3D एनीमेशन उपलब्ध नहीं है')}
+              </Text>
+              <Text style={styles.unavailableSub}>
+                {t(
+                  'No verified anatomical 3D animation asset exists for this pose yet.',
+                  'इस आसन के लिए अभी सटीक 3D एनीमेशन उपलब्ध नहीं है।'
+                )}
+              </Text>
+            </View>
+          </View>
+        )}
+
+        {!isLoading && !animationUnavailable && showCameraControls && (
           <CameraControls
             onRotate={handleRotate}
             onZoom={handleZoom}
@@ -574,7 +631,7 @@ export const YogaScene = forwardRef<YogaSceneRef, YogaSceneProps>(
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F0F7F0',
+    backgroundColor: '#EFF6F0',
     overflow: 'hidden',
     position: 'relative',
   },
@@ -583,7 +640,7 @@ const styles = StyleSheet.create({
   },
   loadingOverlay: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(240, 247, 240, 0.88)',
+    backgroundColor: 'rgba(239, 246, 240, 0.90)',
     justifyContent: 'center',
     alignItems: 'center',
     zIndex: 20,
@@ -593,6 +650,37 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
     color: Colors.deepForest,
+  },
+  unavailableOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(239, 246, 240, 0.92)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+    zIndex: 22,
+  },
+  unavailableCard: {
+    backgroundColor: Colors.cardBg,
+    borderRadius: 20,
+    padding: 20,
+    alignItems: 'center',
+    maxWidth: 310,
+    borderWidth: 1,
+    borderColor: Colors.borderLight,
+    ...Shadows.sm,
+  },
+  unavailableTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: Colors.deepForest,
+    marginTop: 8,
+  },
+  unavailableSub: {
+    fontSize: 13,
+    color: Colors.textSecondary,
+    textAlign: 'center',
+    marginTop: 6,
+    lineHeight: 18,
   },
   errorContainer: {
     justifyContent: 'center',

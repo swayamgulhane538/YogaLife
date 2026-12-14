@@ -17,7 +17,8 @@ import { Colors, Shadows } from '@/constants/theme';
 import { useLanguageStore } from '@/stores/languageStore';
 import { useFavoritesStore } from '@/stores/favoritesStore';
 import { getPoseById, yogaPoses, getPoseImage } from '@/data/poses';
-import { getInstructionsForPose, poseInstructions } from '@/data/instructions';
+import { getInstructionsForPose } from '@/data/instructions';
+import { getPoseTrainingDetails } from '@/data/poseDetails';
 import { YogaScene } from '@/components/3d/YogaScene';
 
 const { height } = Dimensions.get('window');
@@ -223,7 +224,8 @@ export default function PoseDetailScreen() {
   const { isFavorite, toggleFavorite } = useFavoritesStore();
 
   const [activeTab, setActiveTab] = useState<DetailTab>('instructions');
-  const [viewMode, setViewMode] = useState<'photo' | '3d'>('photo');
+  const [viewMode, setViewMode] = useState<'photo' | '3d'>('3d');
+  const [activeSide, setActiveSide] = useState<'right' | 'left'>('right');
 
   const pose = useMemo(() => {
     return getPoseById(id as string) || yogaPoses[0];
@@ -233,9 +235,43 @@ export default function PoseDetailScreen() {
     return getInstructionsForPose(pose.id);
   }, [pose.id]);
 
+  const trainingDetails = useMemo(() => {
+    return getPoseTrainingDetails(pose.id);
+  }, [pose.id]);
+
   const detailsExt = useMemo(() => {
-    return POSE_DETAILS_EXT[pose.id] || getPoseDetailsFallback(pose);
-  }, [pose.id, pose]);
+    if (trainingDetails) {
+      return {
+        benefits: trainingDetails.benefits,
+        alignment: trainingDetails.alignment,
+        commonMistakes: trainingDetails.commonMistakes,
+        precautions: trainingDetails.precautions,
+        beginnerVariation: trainingDetails.beginnerVariation,
+        advancedVariation: trainingDetails.advancedVariation,
+        breathingGuide: trainingDetails.breathingGuide,
+      };
+    }
+    const fb = getPoseDetailsFallback(pose);
+    return {
+      ...fb,
+      commonMistakes: {
+        en: ['Avoid forcing joints past comfortable range or holding breath'],
+        hi: ['जोड़ों पर जबरदस्ती दबाव न डालें और श्वास न रोकें'],
+      },
+      beginnerVariation: {
+        en: fb.modifications.en[0],
+        hi: fb.modifications.hi[0],
+      },
+      advancedVariation: {
+        en: 'Deepen alignment steadily while holding calm breath for 60 seconds.',
+        hi: 'संतुलित श्वास के साथ 60 सेकंड तक स्थिर अभ्यास करें।',
+      },
+      breathingGuide: {
+        en: 'Steady, smooth nasal breathing throughout the posture.',
+        hi: 'पूरे आसन में शांत और नियमित नासिका श्वास बनाए रखें।',
+      },
+    };
+  }, [trainingDetails, pose]);
 
   const favorite = isFavorite(pose.id);
 
@@ -300,8 +336,28 @@ export default function PoseDetailScreen() {
           </TouchableOpacity>
         </View>
 
-        {/* View Mode Toggle: Real Pose Photo vs 3D Scene */}
+        {/* View Mode & Left/Right Positioning Toggle */}
         <View style={styles.viewModeToggleRow}>
+          <TouchableOpacity
+            style={[styles.viewModeBtn, viewMode === '3d' && styles.viewModeBtnActive]}
+            onPress={() => setViewMode('3d')}
+            activeOpacity={0.8}
+          >
+            <Ionicons
+              name="cube-outline"
+              size={15}
+              color={viewMode === '3d' ? '#FFFFFF' : Colors.deepForest}
+            />
+            <Text
+              style={[
+                styles.viewModeText,
+                viewMode === '3d' && styles.viewModeTextActive,
+              ]}
+            >
+              {t('3D Instructor', '3D प्रशिक्षक')}
+            </Text>
+          </TouchableOpacity>
+
           <TouchableOpacity
             style={[styles.viewModeBtn, viewMode === 'photo' && styles.viewModeBtnActive]}
             onPress={() => setViewMode('photo')}
@@ -322,25 +378,20 @@ export default function PoseDetailScreen() {
             </Text>
           </TouchableOpacity>
 
-          <TouchableOpacity
-            style={[styles.viewModeBtn, viewMode === '3d' && styles.viewModeBtnActive]}
-            onPress={() => setViewMode('3d')}
-            activeOpacity={0.8}
-          >
-            <Ionicons
-              name="cube-outline"
-              size={15}
-              color={viewMode === '3d' ? '#FFFFFF' : Colors.deepForest}
-            />
-            <Text
-              style={[
-                styles.viewModeText,
-                viewMode === '3d' && styles.viewModeTextActive,
-              ]}
+          {pose.supportsSideToggle && viewMode === '3d' && (
+            <TouchableOpacity
+              style={[styles.viewModeBtn, styles.sideToggleBtn]}
+              onPress={() => setActiveSide((s) => (s === 'right' ? 'left' : 'right'))}
+              activeOpacity={0.8}
             >
-              {t('3D Interactive', '3D मॉडल')}
-            </Text>
-          </TouchableOpacity>
+              <Ionicons name="swap-horizontal" size={14} color={Colors.deepForest} />
+              <Text style={styles.viewModeText}>
+                {activeSide === 'right'
+                  ? t('Right Side', 'दायां पक्ष')
+                  : t('Left Side', 'बायां पक्ष')}
+              </Text>
+            </TouchableOpacity>
+          )}
         </View>
 
         {/* Scene / Photo Interactive Preview */}
@@ -358,6 +409,7 @@ export default function PoseDetailScreen() {
               poseId={pose.id}
               isPlaying={true}
               speed={1.0}
+              side={activeSide}
               showCameraControls={true}
               style={styles.sceneCanvas}
             />
@@ -397,9 +449,26 @@ export default function PoseDetailScreen() {
           contentContainerStyle={styles.contentPadding}
           showsVerticalScrollIndicator={false}
         >
-          {/* Tab 1: Instructions */}
+          {/* Tab 1: Instructions, Duration & Breathing Guide */}
           {activeTab === 'instructions' && (
             <View style={styles.tabPane}>
+              <View style={styles.metaSummaryCard}>
+                <View style={styles.metaSummaryRow}>
+                  <Ionicons name="time-outline" size={16} color={Colors.deepForest} />
+                  <Text style={styles.metaSummaryTitle}>
+                    {t('Recommended Duration', 'सुझाई गई अवधि')}: {pose.duration}s
+                  </Text>
+                </View>
+                <View style={[styles.metaSummaryRow, { marginTop: 6 }]}>
+                  <Ionicons name="leaf-outline" size={16} color={Colors.deepForest} />
+                  <Text style={styles.metaSummaryBody}>
+                    {language === 'hi'
+                      ? detailsExt.breathingGuide.hi
+                      : detailsExt.breathingGuide.en}
+                  </Text>
+                </View>
+              </View>
+
               {instructionsData.steps.map((step, idx) => (
                 <View key={`step-${idx}`} style={styles.stepCard}>
                   <View style={styles.stepHeader}>
@@ -451,9 +520,12 @@ export default function PoseDetailScreen() {
             </View>
           )}
 
-          {/* Tab 3: Alignment */}
+          {/* Tab 3: Alignment & Common Mistakes */}
           {activeTab === 'alignment' && (
             <View style={styles.tabPane}>
+              <Text style={styles.subHeading}>
+                {t('Correct Body Posture', 'सही शारीरिक मुद्रा')}
+              </Text>
               {(language === 'hi'
                 ? detailsExt.alignment.hi
                 : detailsExt.alignment.en
@@ -468,13 +540,31 @@ export default function PoseDetailScreen() {
                   <Text style={styles.bulletText}>{cue}</Text>
                 </View>
               ))}
+
+              <Text style={[styles.subHeading, { marginTop: 14 }]}>
+                {t('Common Mistakes to Avoid', 'सामान्य गलतियां जिनसे बचें')}
+              </Text>
+              {(language === 'hi'
+                ? detailsExt.commonMistakes.hi
+                : detailsExt.commonMistakes.en
+              ).map((mistake, i) => (
+                <View key={`mistake-${i}`} style={styles.bulletRow}>
+                  <Ionicons
+                    name="close-circle-outline"
+                    size={18}
+                    color={Colors.error}
+                    style={styles.bulletIcon}
+                  />
+                  <Text style={styles.bulletText}>{mistake}</Text>
+                </View>
+              ))}
             </View>
           )}
 
-          {/* Tab 4: Precautions & Modifications */}
+          {/* Tab 4: Safety Precautions & Beginner/Advanced Variations */}
           {activeTab === 'precautions' && (
             <View style={styles.tabPane}>
-              <Text style={styles.subHeading}>{t('Precautions', 'सावधानियां')}</Text>
+              <Text style={styles.subHeading}>{t('Safety Precautions', 'सावधानियां')}</Text>
               {(language === 'hi'
                 ? detailsExt.precautions.hi
                 : detailsExt.precautions.en
@@ -490,23 +580,39 @@ export default function PoseDetailScreen() {
                 </View>
               ))}
 
-              <Text style={[styles.subHeading, { marginTop: 16 }]}>
-                {t('Beginner Modifications', 'शुरुआती रूपांतरण')}
+              <Text style={[styles.subHeading, { marginTop: 14 }]}>
+                {t('Beginner Variation', 'शुरुआती रूपांतरण')}
               </Text>
-              {(language === 'hi'
-                ? detailsExt.modifications.hi
-                : detailsExt.modifications.en
-              ).map((mod, i) => (
-                <View key={`mod-${i}`} style={styles.bulletRow}>
-                  <Ionicons
-                    name="bulb-outline"
-                    size={18}
-                    color={Colors.mutedGold}
-                    style={styles.bulletIcon}
-                  />
-                  <Text style={styles.bulletText}>{mod}</Text>
-                </View>
-              ))}
+              <View style={styles.bulletRow}>
+                <Ionicons
+                  name="bulb-outline"
+                  size={18}
+                  color={Colors.mutedGold}
+                  style={styles.bulletIcon}
+                />
+                <Text style={styles.bulletText}>
+                  {language === 'hi'
+                    ? detailsExt.beginnerVariation.hi
+                    : detailsExt.beginnerVariation.en}
+                </Text>
+              </View>
+
+              <Text style={[styles.subHeading, { marginTop: 14 }]}>
+                {t('Advanced Variation', 'उन्नत रूपांतरण')}
+              </Text>
+              <View style={styles.bulletRow}>
+                <Ionicons
+                  name="star-outline"
+                  size={18}
+                  color={Colors.deepForest}
+                  style={styles.bulletIcon}
+                />
+                <Text style={styles.bulletText}>
+                  {language === 'hi'
+                    ? detailsExt.advancedVariation.hi
+                    : detailsExt.advancedVariation.en}
+                </Text>
+              </View>
             </View>
           )}
         </ScrollView>
@@ -601,6 +707,33 @@ const styles = StyleSheet.create({
   },
   viewModeTextActive: {
     color: '#FFFFFF',
+  },
+  sideToggleBtn: {
+    backgroundColor: '#FFFDF5',
+    borderColor: Colors.mutedGold,
+  },
+  metaSummaryCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: '#DCEADC',
+  },
+  metaSummaryRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+  },
+  metaSummaryTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: Colors.deepForest,
+  },
+  metaSummaryBody: {
+    flex: 1,
+    fontSize: 12.5,
+    color: Colors.textSecondary,
+    lineHeight: 18,
   },
   sceneContainer: {
     width: '100%',

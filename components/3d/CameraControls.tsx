@@ -4,7 +4,7 @@
  * Supports English & Hindi localization with the wellness design theme.
  */
 
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -15,6 +15,7 @@ import {
   PanResponderGestureState,
   StyleProp,
   ViewStyle,
+  Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors, Shadows } from '../../constants/theme';
@@ -41,6 +42,12 @@ export const CameraControls: React.FC<CameraControlsProps> = ({
 }) => {
   const { t } = useLanguageStore();
   const [selectedView, setSelectedView] = useState<CameraViewMode | null>(activeView || 'front');
+
+  useEffect(() => {
+    if (activeView) {
+      setSelectedView(activeView);
+    }
+  }, [activeView]);
 
   // Tracking refs for pan and pinch gestures
   const lastXRef = useRef<number>(0);
@@ -119,7 +126,19 @@ export const CameraControls: React.FC<CameraControlsProps> = ({
   };
 
   return (
-    <View style={[styles.container, style]} pointerEvents="box-none">
+    <View
+      style={[styles.container, style]}
+      pointerEvents="box-none"
+      {...(Platform.OS === 'web'
+        ? ({
+            onWheel: (e: any) => {
+              if (typeof e?.deltaY === 'number') {
+                onZoom(e.deltaY < 0 ? 1.08 : 0.92);
+              }
+            },
+          } as any)
+        : {})}
+    >
       {/* Pan & Pinch Touch Surface */}
       <View style={styles.touchSurface} {...panResponder.panHandlers} />
 
@@ -211,6 +230,26 @@ export const CameraControls: React.FC<CameraControlsProps> = ({
           </TouchableOpacity>
         </View>
       </View>
+
+      {/* Bottom-Right Zoom Controls */}
+      <View style={styles.zoomBar} pointerEvents="box-none">
+        <TouchableOpacity
+          style={styles.zoomBtn}
+          onPress={() => onZoom(1.14)}
+          activeOpacity={0.75}
+          accessibilityLabel={t('Zoom In', 'ज़ूम इन')}
+        >
+          <Ionicons name="add" size={17} color={Colors.deepForest} />
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={styles.zoomBtn}
+          onPress={() => onZoom(0.88)}
+          activeOpacity={0.75}
+          accessibilityLabel={t('Zoom Out', 'ज़ूम आउट')}
+        >
+          <Ionicons name="remove" size={17} color={Colors.deepForest} />
+        </TouchableOpacity>
+      </View>
     </View>
   );
 };
@@ -269,6 +308,24 @@ const styles = StyleSheet.create({
   },
   resetText: {
     color: Colors.mutedGold,
+  },
+  zoomBar: {
+    position: 'absolute',
+    right: 12,
+    bottom: 14,
+    gap: 6,
+    zIndex: 10,
+  },
+  zoomBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: 'rgba(255, 255, 255, 0.90)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(143, 188, 143, 0.45)',
+    ...Shadows.sm,
   },
 });
 

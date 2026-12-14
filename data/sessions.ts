@@ -154,6 +154,34 @@ export const yogaSessions: YogaSession[] = [
     icon: 'arm-flex',
     category: 'strength',
   },
+  {
+    id: 'core-backbend-mastery',
+    name: {
+      en: 'Core, Balance & Inversions',
+      hi: 'कोर, संतुलन एवं शीर्षाभ्यास',
+    },
+    description: {
+      en: 'Build core stability, deep backbend openness, and restorative inversion poise with Boat, Bow, Camel, Dancer, and Shoulder Stand.',
+      hi: 'नौकासन, धनुरासन, उष्ट्रासन, नटराजासन और सर्वांगासन के साथ कोर शक्ति, रीढ़ का लचीलापन और उन्नत संतुलन विकसित करें।',
+    },
+    difficulty: 'advanced',
+    durationMinutes: 30,
+    poseSequence: [
+      'naukasana',
+      'ustrasana',
+      'dhanurasana',
+      'paschimottanasana',
+      'garudasana',
+      'natarajasana',
+      'ardha-matsyendrasana',
+      'sarvangasana',
+      'halasana',
+      'padmasana',
+      'shavasana',
+    ],
+    icon: 'star-four-points',
+    category: 'strength',
+  },
 ];
 
 /**

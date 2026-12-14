@@ -210,12 +210,12 @@ export default function HomeScreen() {
         {/* STATS BAND matching Lovable */}
         <View style={styles.statsBand}>
           <View style={styles.statItem}>
-            <Text style={styles.statNumber}>15+</Text>
+            <Text style={styles.statNumber}>{yogaPoses.length}+</Text>
             <Text style={styles.statLabel}>{t('Yoga poses', 'कुल आसन')}</Text>
           </View>
           <View style={styles.statDivider} />
           <View style={styles.statItem}>
-            <Text style={styles.statNumber}>6</Text>
+            <Text style={styles.statNumber}>{yogaSessions.length}</Text>
             <Text style={styles.statLabel}>{t('Guided routines', 'निर्देशित सत्र')}</Text>
           </View>
           <View style={styles.statDivider} />

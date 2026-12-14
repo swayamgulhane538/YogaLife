@@ -1,6 +1,7 @@
 /**
  * YogaLife App Poses Dataset
- * Comprehensive list of 15 essential yoga poses with metadata, tags, realistic photos, illustrations, and search helpers.
+ * Comprehensive library of 25 essential yoga asanas with metadata, tags,
+ * local visual assets, side-positioning flags, and search helpers.
  */
 
 export type PoseCategory = 'standing' | 'seated' | 'supine' | 'prone' | 'inversion' | 'sequence';
@@ -15,10 +16,11 @@ export interface YogaPose {
   difficulty: PoseDifficulty;
   duration: number; // Duration in seconds
   isSequence: boolean;
+  supportsSideToggle?: boolean; // Left / Right unilateral pose positioning
   tags: string[];
   icon: string; // MaterialCommunityIcons or Ionicons name
-  thumbnailUrl: string; // Transparent anatomical pose visual
-  photoUrl: string; // Realistic high-definition pose photography
+  thumbnailUrl: string;
+  photoUrl: string;
 }
 
 // Local offline bundled asset illustrations for 100% offline reliability & instant rendering
@@ -38,6 +40,17 @@ export const poseLocalImages: Record<string, any> = {
   'virabhadrasana-2': require('@/assets/poses/virabhadrasana-2.png'),
   uttanasana: require('@/assets/poses/uttanasana.png'),
   marjariasana: require('@/assets/poses/marjariasana.png'),
+  // Newly added poses mapped to local bundled pose assets
+  padmasana: require('@/assets/poses/sukhasana.png'),
+  dhanurasana: require('@/assets/poses/bhujangasana.png'),
+  paschimottanasana: require('@/assets/poses/uttanasana.png'),
+  ustrasana: require('@/assets/poses/vajrasana.png'),
+  natarajasana: require('@/assets/poses/vrikshasana.png'),
+  garudasana: require('@/assets/poses/tadasana.png'),
+  naukasana: require('@/assets/poses/setu-bandhasana.png'),
+  sarvangasana: require('@/assets/poses/setu-bandhasana.png'),
+  halasana: require('@/assets/poses/uttanasana.png'),
+  'ardha-matsyendrasana': require('@/assets/poses/sukhasana.png'),
 };
 
 /**
@@ -71,10 +84,70 @@ export const yogaPoses: YogaPose[] = [
     difficulty: 'beginner',
     duration: 60,
     isSequence: false,
+    supportsSideToggle: true,
     tags: ['balance', 'focus', 'standing', 'legs', 'hips', 'concentration'],
     icon: 'leaf',
     thumbnailUrl: 'https://res.cloudinary.com/dko1be2jy/image/upload/fl_sanitize/v1676483094/yoga-api/41_veknug.png',
     photoUrl: 'https://images.unsplash.com/photo-1506126613408-eca07ce68773?auto=format&fit=crop&w=800&q=80',
+  },
+  {
+    id: 'trikonasana',
+    sanskritName: 'Trikoṇāsana',
+    englishName: 'Triangle Pose',
+    hindiName: 'त्रिकोणासन',
+    category: 'standing',
+    difficulty: 'intermediate',
+    duration: 60,
+    isSequence: false,
+    supportsSideToggle: true,
+    tags: ['standing', 'flexibility', 'hamstrings', 'hips', 'side-body', 'balance'],
+    icon: 'triangle',
+    thumbnailUrl: 'https://res.cloudinary.com/dko1be2jy/image/upload/fl_sanitize/v1676483096/yoga-api/42_jawxqw.png',
+    photoUrl: 'https://images.unsplash.com/photo-1575052814086-f385e2e2ad1b?auto=format&fit=crop&w=800&q=80',
+  },
+  {
+    id: 'virabhadrasana-1',
+    sanskritName: 'Vīrabhadrāsana I',
+    englishName: 'Warrior I',
+    hindiName: 'वीरभद्रासन-1',
+    category: 'standing',
+    difficulty: 'intermediate',
+    duration: 60,
+    isSequence: false,
+    supportsSideToggle: true,
+    tags: ['standing', 'strength', 'legs', 'chest opener', 'focus', 'stamina'],
+    icon: 'shield',
+    thumbnailUrl: 'https://res.cloudinary.com/dko1be2jy/image/upload/fl_sanitize/v1676483096/yoga-api/44_dqeayo.png',
+    photoUrl: 'https://images.unsplash.com/photo-1518611012118-696072aa579a?auto=format&fit=crop&w=800&q=80',
+  },
+  {
+    id: 'virabhadrasana-2',
+    sanskritName: 'Vīrabhadrāsana II',
+    englishName: 'Warrior II',
+    hindiName: 'वीरभद्रासन-2',
+    category: 'standing',
+    difficulty: 'intermediate',
+    duration: 60,
+    isSequence: false,
+    supportsSideToggle: true,
+    tags: ['standing', 'strength', 'hips', 'stamina', 'arms', 'endurance'],
+    icon: 'fitness',
+    thumbnailUrl: 'https://res.cloudinary.com/dko1be2jy/image/upload/fl_sanitize/v1676483096/yoga-api/45_ehimr1.png',
+    photoUrl: 'https://images.unsplash.com/photo-1575052814086-f385e2e2ad1b?auto=format&fit=crop&w=800&q=80',
+  },
+  {
+    id: 'adho-mukha-svanasana',
+    sanskritName: 'Adho Mukha Śvānāsana',
+    englishName: 'Downward-Facing Dog',
+    hindiName: 'अधोमुख श्वानासन',
+    category: 'inversion',
+    difficulty: 'beginner',
+    duration: 60,
+    isSequence: false,
+    tags: ['inversion', 'hamstrings', 'shoulders', 'calves', 'energizing', 'core'],
+    icon: 'paw',
+    thumbnailUrl: 'https://res.cloudinary.com/dko1be2jy/image/upload/fl_sanitize/v1676483081/yoga-api/15_vkviqn.png',
+    photoUrl: 'https://images.unsplash.com/photo-1544367567-0f2fcb009e0b?auto=format&fit=crop&w=800&q=80',
   },
   {
     id: 'bhujangasana',
@@ -105,20 +178,6 @@ export const yogaPoses: YogaPose[] = [
     photoUrl: 'https://images.unsplash.com/photo-1599447421416-3414500d18a5?auto=format&fit=crop&w=800&q=80',
   },
   {
-    id: 'trikonasana',
-    sanskritName: 'Trikoṇāsana',
-    englishName: 'Triangle Pose',
-    hindiName: 'त्रिकोणासन',
-    category: 'standing',
-    difficulty: 'intermediate',
-    duration: 60,
-    isSequence: false,
-    tags: ['standing', 'flexibility', 'hamstrings', 'hips', 'side-body', 'balance'],
-    icon: 'triangle',
-    thumbnailUrl: 'https://res.cloudinary.com/dko1be2jy/image/upload/fl_sanitize/v1676483096/yoga-api/42_jawxqw.png',
-    photoUrl: 'https://images.unsplash.com/photo-1575052814086-f385e2e2ad1b?auto=format&fit=crop&w=800&q=80',
-  },
-  {
     id: 'vajrasana',
     sanskritName: 'Vajrāsana',
     englishName: 'Thunderbolt Pose',
@@ -131,6 +190,34 @@ export const yogaPoses: YogaPose[] = [
     icon: 'flash',
     thumbnailUrl: 'https://res.cloudinary.com/dko1be2jy/image/upload/fl_sanitize/v1676483091/yoga-api/31_ozseum.png',
     photoUrl: 'https://images.unsplash.com/photo-1545205597-3d9d02c29597?auto=format&fit=crop&w=800&q=80',
+  },
+  {
+    id: 'padmasana',
+    sanskritName: 'Padmāsana',
+    englishName: 'Lotus Pose',
+    hindiName: 'पद्मासन',
+    category: 'seated',
+    difficulty: 'intermediate',
+    duration: 120,
+    isSequence: false,
+    tags: ['meditation', 'seated', 'pranayama', 'hips', 'knees', 'focus'],
+    icon: 'flower-outline',
+    thumbnailUrl: 'https://res.cloudinary.com/dko1be2jy/image/upload/fl_sanitize/v1676483091/yoga-api/31_ozseum.png',
+    photoUrl: 'https://images.unsplash.com/photo-1506126613408-eca07ce68773?auto=format&fit=crop&w=800&q=80',
+  },
+  {
+    id: 'sukhasana',
+    sanskritName: 'Sukhāsana',
+    englishName: 'Easy Pose',
+    hindiName: 'सुखासन',
+    category: 'seated',
+    difficulty: 'beginner',
+    duration: 120,
+    isSequence: false,
+    tags: ['meditation', 'seated', 'pranayama', 'calm', 'hip opener', 'relaxation'],
+    icon: 'sunny',
+    thumbnailUrl: 'https://res.cloudinary.com/dko1be2jy/image/upload/fl_sanitize/v1676483091/yoga-api/31_ozseum.png',
+    photoUrl: 'https://images.unsplash.com/photo-1506126613408-eca07ce68773?auto=format&fit=crop&w=800&q=80',
   },
   {
     id: 'setu-bandhasana',
@@ -147,30 +234,131 @@ export const yogaPoses: YogaPose[] = [
     photoUrl: 'https://images.unsplash.com/photo-1599447292180-45fd84092dd4?auto=format&fit=crop&w=800&q=80',
   },
   {
-    id: 'adho-mukha-svanasana',
-    sanskritName: 'Adho Mukha Śvānāsana',
-    englishName: 'Downward-Facing Dog',
-    hindiName: 'अधोमुख श्वानासन',
-    category: 'inversion',
+    id: 'dhanurasana',
+    sanskritName: 'Dhanurāsana',
+    englishName: 'Bow Pose',
+    hindiName: 'धनुरासन',
+    category: 'prone',
+    difficulty: 'intermediate',
+    duration: 45,
+    isSequence: false,
+    tags: ['backbend', 'prone', 'chest', 'spine', 'flexibility', 'digestion'],
+    icon: 'flame',
+    thumbnailUrl: 'https://res.cloudinary.com/dko1be2jy/image/upload/fl_sanitize/v1676483092/yoga-api/35_dytwvz.png',
+    photoUrl: 'https://images.unsplash.com/photo-1518611012118-696072aa579a?auto=format&fit=crop&w=800&q=80',
+  },
+  {
+    id: 'paschimottanasana',
+    sanskritName: 'Paśchimottānāsana',
+    englishName: 'Seated Forward Bend',
+    hindiName: 'पश्चिमोत्तानासन',
+    category: 'seated',
     difficulty: 'beginner',
     duration: 60,
     isSequence: false,
-    tags: ['inversion', 'hamstrings', 'shoulders', 'calves', 'energizing', 'core'],
-    icon: 'paw',
-    thumbnailUrl: 'https://res.cloudinary.com/dko1be2jy/image/upload/fl_sanitize/v1676483081/yoga-api/15_vkviqn.png',
+    tags: ['seated', 'forward fold', 'hamstrings', 'spine', 'calm', 'digestion'],
+    icon: 'arrow-down',
+    thumbnailUrl: 'https://res.cloudinary.com/dko1be2jy/image/upload/fl_sanitize/v1676483093/yoga-api/38_yb3thk.png',
+    photoUrl: 'https://images.unsplash.com/photo-1599447421416-3414500d18a5?auto=format&fit=crop&w=800&q=80',
+  },
+  {
+    id: 'ustrasana',
+    sanskritName: 'Uṣṭrāsana',
+    englishName: 'Camel Pose',
+    hindiName: 'उष्ट्रासन',
+    category: 'seated',
+    difficulty: 'intermediate',
+    duration: 45,
+    isSequence: false,
+    tags: ['backbend', 'heart opener', 'knees', 'spine', 'shoulders', 'energy'],
+    icon: 'sunny',
+    thumbnailUrl: 'https://res.cloudinary.com/dko1be2jy/image/upload/fl_sanitize/v1676483091/yoga-api/31_ozseum.png',
+    photoUrl: 'https://images.unsplash.com/photo-1545205597-3d9d02c29597?auto=format&fit=crop&w=800&q=80',
+  },
+  {
+    id: 'natarajasana',
+    sanskritName: 'Naṭarājāsana',
+    englishName: 'Dancer Pose',
+    hindiName: 'नटराजासन',
+    category: 'standing',
+    difficulty: 'advanced',
+    duration: 45,
+    isSequence: false,
+    supportsSideToggle: true,
+    tags: ['balance', 'backbend', 'standing', 'hips', 'grace', 'focus'],
+    icon: 'star',
+    thumbnailUrl: 'https://res.cloudinary.com/dko1be2jy/image/upload/fl_sanitize/v1676483094/yoga-api/41_veknug.png',
+    photoUrl: 'https://images.unsplash.com/photo-1506126613408-eca07ce68773?auto=format&fit=crop&w=800&q=80',
+  },
+  {
+    id: 'garudasana',
+    sanskritName: 'Garuḍāsana',
+    englishName: 'Eagle Pose',
+    hindiName: 'गरुड़ासन',
+    category: 'standing',
+    difficulty: 'intermediate',
+    duration: 45,
+    isSequence: false,
+    supportsSideToggle: true,
+    tags: ['balance', 'standing', 'shoulders', 'hips', 'concentration', 'joints'],
+    icon: 'fitness',
+    thumbnailUrl: 'https://res.cloudinary.com/dko1be2jy/image/upload/fl_sanitize/v1676483094/yoga-api/41_veknug.png',
     photoUrl: 'https://images.unsplash.com/photo-1544367567-0f2fcb009e0b?auto=format&fit=crop&w=800&q=80',
   },
   {
-    id: 'sukhasana',
-    sanskritName: 'Sukhāsana',
-    englishName: 'Easy Pose',
-    hindiName: 'सुखासन',
+    id: 'naukasana',
+    sanskritName: 'Naukāsana',
+    englishName: 'Boat Pose',
+    hindiName: 'नौकासन',
     category: 'seated',
-    difficulty: 'beginner',
-    duration: 120,
+    difficulty: 'intermediate',
+    duration: 45,
     isSequence: false,
-    tags: ['meditation', 'seated', 'pranayama', 'calm', 'hip opener', 'relaxation'],
-    icon: 'sunny',
+    tags: ['core', 'abs', 'balance', 'seated', 'strength', 'stamina'],
+    icon: 'boat',
+    thumbnailUrl: 'https://res.cloudinary.com/dko1be2jy/image/upload/fl_sanitize/v1676483074/yoga-api/4_qq6nxw.png',
+    photoUrl: 'https://images.unsplash.com/photo-1599447292180-45fd84092dd4?auto=format&fit=crop&w=800&q=80',
+  },
+  {
+    id: 'sarvangasana',
+    sanskritName: 'Sarvāṅgāsana',
+    englishName: 'Shoulder Stand',
+    hindiName: 'सर्वांगासन',
+    category: 'inversion',
+    difficulty: 'advanced',
+    duration: 60,
+    isSequence: false,
+    tags: ['inversion', 'circulation', 'thyroid', 'core', 'balance', 'energy'],
+    icon: 'arrow-up',
+    thumbnailUrl: 'https://res.cloudinary.com/dko1be2jy/image/upload/fl_sanitize/v1676483074/yoga-api/4_qq6nxw.png',
+    photoUrl: 'https://images.unsplash.com/photo-1599447292180-45fd84092dd4?auto=format&fit=crop&w=800&q=80',
+  },
+  {
+    id: 'halasana',
+    sanskritName: 'Halāsana',
+    englishName: 'Plow Pose',
+    hindiName: 'हलासन',
+    category: 'inversion',
+    difficulty: 'advanced',
+    duration: 60,
+    isSequence: false,
+    tags: ['inversion', 'spine', 'hamstrings', 'calm', 'flexibility', 'thyroid'],
+    icon: 'repeat',
+    thumbnailUrl: 'https://res.cloudinary.com/dko1be2jy/image/upload/fl_sanitize/v1676483093/yoga-api/38_yb3thk.png',
+    photoUrl: 'https://images.unsplash.com/photo-1599447421416-3414500d18a5?auto=format&fit=crop&w=800&q=80',
+  },
+  {
+    id: 'ardha-matsyendrasana',
+    sanskritName: 'Ardha Matsyendrāsana',
+    englishName: 'Half Spinal Twist',
+    hindiName: 'अर्ध मत्स्येन्द्रासन',
+    category: 'seated',
+    difficulty: 'intermediate',
+    duration: 60,
+    isSequence: false,
+    supportsSideToggle: true,
+    tags: ['twist', 'seated', 'spine', 'detox', 'digestion', 'hips'],
+    icon: 'sync',
     thumbnailUrl: 'https://res.cloudinary.com/dko1be2jy/image/upload/fl_sanitize/v1676483091/yoga-api/31_ozseum.png',
     photoUrl: 'https://images.unsplash.com/photo-1506126613408-eca07ce68773?auto=format&fit=crop&w=800&q=80',
   },
@@ -203,34 +391,6 @@ export const yogaPoses: YogaPose[] = [
     photoUrl: 'https://images.unsplash.com/photo-1506126613408-eca07ce68773?auto=format&fit=crop&w=800&q=80',
   },
   {
-    id: 'virabhadrasana-1',
-    sanskritName: 'Vīrabhadrāsana I',
-    englishName: 'Warrior I',
-    hindiName: 'वीरभद्रासन-1',
-    category: 'standing',
-    difficulty: 'intermediate',
-    duration: 60,
-    isSequence: false,
-    tags: ['standing', 'strength', 'legs', 'chest opener', 'focus', 'stamina'],
-    icon: 'shield',
-    thumbnailUrl: 'https://res.cloudinary.com/dko1be2jy/image/upload/fl_sanitize/v1676483096/yoga-api/44_dqeayo.png',
-    photoUrl: 'https://images.unsplash.com/photo-1518611012118-696072aa579a?auto=format&fit=crop&w=800&q=80',
-  },
-  {
-    id: 'virabhadrasana-2',
-    sanskritName: 'Vīrabhadrāsana II',
-    englishName: 'Warrior II',
-    hindiName: 'वीरभद्रासन-2',
-    category: 'standing',
-    difficulty: 'intermediate',
-    duration: 60,
-    isSequence: false,
-    tags: ['standing', 'strength', 'hips', 'stamina', 'arms', 'endurance'],
-    icon: 'fitness',
-    thumbnailUrl: 'https://res.cloudinary.com/dko1be2jy/image/upload/fl_sanitize/v1676483096/yoga-api/45_ehimr1.png',
-    photoUrl: 'https://images.unsplash.com/photo-1575052814086-f385e2e2ad1b?auto=format&fit=crop&w=800&q=80',
-  },
-  {
     id: 'uttanasana',
     sanskritName: 'Uttānāsana',
     englishName: 'Standing Forward Bend',
@@ -260,32 +420,20 @@ export const yogaPoses: YogaPose[] = [
   },
 ];
 
-/**
- * Get a single pose by its unique identifier
- */
 export function getPoseById(id: string): YogaPose | undefined {
-  return yogaPoses.find((pose) => pose.id.toLowerCase() === id.toLowerCase());
+  return yogaPoses.find((pose) => pose.id.toLowerCase() === (id || '').toLowerCase());
 }
 
-/**
- * Filter poses by their category (standing, seated, supine, prone, inversion, sequence)
- */
 export function getPosesByCategory(category: string): YogaPose[] {
   const normalizedCategory = category.toLowerCase().trim();
   return yogaPoses.filter((pose) => pose.category.toLowerCase() === normalizedCategory);
 }
 
-/**
- * Filter poses by difficulty level (beginner, intermediate, advanced)
- */
 export function getPosesByDifficulty(difficulty: string): YogaPose[] {
   const normalizedDifficulty = difficulty.toLowerCase().trim();
   return yogaPoses.filter((pose) => pose.difficulty.toLowerCase() === normalizedDifficulty);
 }
 
-/**
- * Search poses across Sanskrit name, English name, Hindi name, and tags
- */
 export function searchPoses(query: string): YogaPose[] {
   if (!query || query.trim() === '') {
     return yogaPoses;

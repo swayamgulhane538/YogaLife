@@ -68,7 +68,15 @@ export default function SessionPlayerScreen() {
   const [isPlaying, setIsPlaying] = useState(true);
   const [currentStepIndex, setCurrentStepIndex] = useState(0);
   const [totalSessionSeconds, setTotalSessionSeconds] = useState(0);
+  const [poseSecondsRemaining, setPoseSecondsRemaining] = useState(currentPose.duration || 45);
+  const [activeSide, setActiveSide] = useState<'right' | 'left'>('right');
   const [showCompletionModal, setShowCompletionModal] = useState(false);
+
+  // Sync per-pose countdown when pose changes
+  useEffect(() => {
+    setPoseSecondsRemaining(currentPose.duration || 45);
+    setActiveSide('right');
+  }, [currentPose]);
 
   // Component Refs
   const sceneRef = useRef<YogaSceneRef | null>(null);
@@ -80,12 +88,13 @@ export default function SessionPlayerScreen() {
   const currentStep = instructions.steps[currentStepIndex] || instructions.steps[0];
   const totalSteps = Math.max(1, instructions.steps.length);
 
-  // Session elapsed timer
+  // Session elapsed & pose countdown timer
   useEffect(() => {
     let timer: any = null;
     if (isPlaying && !showCompletionModal) {
       timer = setInterval(() => {
         setTotalSessionSeconds((prev) => prev + 1);
+        setPoseSecondsRemaining((prev) => Math.max(0, prev - 1));
       }, 1000);
     }
     return () => {
@@ -190,10 +199,21 @@ export default function SessionPlayerScreen() {
     setCurrentPoseIndex(0);
     setCurrentStepIndex(0);
     setTotalSessionSeconds(0);
+    setPoseSecondsRemaining((getPoseById(poseSequence[0])?.duration) || 45);
     setIsPlaying(true);
     setShowCompletionModal(false);
     voiceRef.current?.goToStep(0);
     sceneRef.current?.replay();
+  };
+
+  // Advance directly to Next Pose in routine
+  const handleNextPose = () => {
+    if (currentPoseIndex < poseSequence.length - 1) {
+      setCurrentPoseIndex((p) => p + 1);
+      setCurrentStepIndex(0);
+    } else {
+      handleStepCompletion();
+    }
   };
 
   // Speed adjustments
@@ -288,15 +308,32 @@ export default function SessionPlayerScreen() {
             poseId={currentPoseId}
             isPlaying={isPlaying}
             speed={voiceSpeed}
+            side={activeSide}
             showCameraControls={true}
             style={styles.sceneCanvas}
           />
 
-          {/* Time & Speed Floating Pill */}
+          {/* Time & Pose Countdown Floating Pill */}
           <View style={styles.floatingTimer}>
             <Ionicons name="timer-outline" size={13} color={Colors.white} />
-            <Text style={styles.floatingTimerText}>{formattedTime}</Text>
+            <Text style={styles.floatingTimerText}>
+              {formattedTime} • {poseSecondsRemaining}s
+            </Text>
           </View>
+
+          {/* Left / Right Side Toggle for Unilateral Poses */}
+          {currentPose.supportsSideToggle && (
+            <TouchableOpacity
+              style={styles.floatingSideBtn}
+              onPress={() => setActiveSide((s) => (s === 'right' ? 'left' : 'right'))}
+              activeOpacity={0.8}
+            >
+              <Ionicons name="swap-horizontal" size={13} color={Colors.deepForest} />
+              <Text style={styles.floatingSideText}>
+                {activeSide === 'right' ? t('Right', 'दायां') : t('Left', 'बायां')}
+              </Text>
+            </TouchableOpacity>
+          )}
         </View>
 
         {/* SUBTITLE & INSTRUCTION STEP */}
@@ -401,9 +438,24 @@ export default function SessionPlayerScreen() {
             >
               <Ionicons name="reload-outline" size={16} color={Colors.textSecondary} />
               <Text style={styles.restartBtnText}>
-                {t('Restart Session', 'सत्र पुनः आरंभ')}
+                {t('Reset', 'रीसेट')}
               </Text>
             </TouchableOpacity>
+
+            {poseSequence.length > 1 && (
+              <TouchableOpacity
+                style={styles.nextPoseBtn}
+                onPress={handleNextPose}
+                activeOpacity={0.75}
+              >
+                <Text style={styles.nextPoseBtnText}>
+                  {currentPoseIndex < poseSequence.length - 1
+                    ? t('Next Pose', 'अगला आसन')
+                    : t('Finish', 'पूर्ण')}
+                </Text>
+                <Ionicons name="chevron-forward" size={14} color={Colors.deepForest} />
+              </TouchableOpacity>
+            )}
           </View>
         </View>
 
@@ -540,20 +592,57 @@ const styles = StyleSheet.create({
   },
   floatingTimer: {
     position: 'absolute',
-    top: 12,
-    right: 12,
+    bottom: 14,
+    left: 12,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: 'rgba(26, 58, 10, 0.75)',
+    backgroundColor: 'rgba(26, 58, 10, 0.80)',
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 14,
+    zIndex: 12,
   },
   floatingTimerText: {
     fontSize: 12,
     fontWeight: '700',
     color: Colors.white,
+  },
+  floatingSideBtn: {
+    position: 'absolute',
+    bottom: 48,
+    left: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: 'rgba(255, 255, 255, 0.92)',
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(143, 188, 143, 0.55)',
+    zIndex: 12,
+  },
+  floatingSideText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: Colors.deepForest,
+  },
+  nextPoseBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: Colors.softGreenBg,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#C8DEC8',
+  },
+  nextPoseBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: Colors.deepForest,
   },
   subtitleContainer: {
     paddingHorizontal: 16,
